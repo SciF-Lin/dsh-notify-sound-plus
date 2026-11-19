@@ -173,13 +173,14 @@ try {
   if ($onErr.notify -ne $false) { Bad "error 的系统通知应为关，实际 $($onErr.notify)" }
   Ok "系统通知按默认生效：question=$($onQ.notify) done=$($onDone.notify) error=$($onErr.notify)"
 
-  # 深合并：只改 events 不能把 enabled 抹掉
+  # 旧版本遗留的 system.events 必须被丢弃：界面只有总开关，逐事件字段会变成
+  # 用户改不了的死锁（曾导致「任务完成」永远不弹通知）
   Invoke-RestMethod -Uri "$Base/dsh-notify/settings.json" -Method POST -TimeoutSec 5 `
     -ContentType 'application/json' -Body '{"system":{"events":{"error":true}}}' | Out-Null
   $sysBack = Invoke-RestMethod -Uri "$Base/dsh-notify/settings.json" -TimeoutSec 5
   if ($sysBack.settings.system.enabled -ne $true) { Bad "system.enabled 被后续写入抹掉了" }
-  if ($sysBack.settings.system.events.error -ne $true) { Bad "system.events.error 没写进去" }
-  Ok "系统通知设置深合并正确（enabled 保留、error 写入）"
+  if ($null -ne $sysBack.settings.system.events) { Bad "system.events 应已废弃，但仍存在" }
+  Ok "系统通知只剩总开关（旧 events 字段已丢弃）"
 
   # 临时静音不该吞掉系统通知
   Invoke-RestMethod -Uri "$Base/dsh-notify/mute.json" -Method POST -ContentType 'application/json' -Body '{"muted":true}' -TimeoutSec 5 | Out-Null
@@ -191,7 +192,7 @@ try {
 
   # 复位，避免影响后续断言
   Invoke-RestMethod -Uri "$Base/dsh-notify/settings.json" -Method POST -TimeoutSec 5 `
-    -ContentType 'application/json' -Body '{"system":{"enabled":false,"events":{"error":false}}}' | Out-Null
+    -ContentType 'application/json' -Body '{"system":{"enabled":false}}' | Out-Null
   Ok "设置持久化到 $($back.settings | ConvertTo-Json -Compress)"
 
   # 声音目录 + 自定义音频上传/取回/删除

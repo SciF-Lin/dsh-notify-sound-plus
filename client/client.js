@@ -651,17 +651,14 @@ window.__ModuleLoader__.load({
         volume: base && typeof base.volume === 'number' ? base.volume : 0.6,
         muteWhenFocused: !!(base && base.muteWhenFocused),
         events: {},
-        system: { enabled: !!(base && base.system && base.system.enabled), events: {} },
+        // 系统通知只有总开关：界面没有逐事件开关，所以这里也不再维护 events
+        system: { enabled: !!(base && base.system && base.system.enabled) },
       }
       var kinds = ['done', 'question', 'approval', 'error']
       for (var i = 0; i < kinds.length; i++) {
         var k = kinds[i]
         var b = base && base.events && base.events[k] ? base.events[k] : {}
         out.events[k] = { on: b.on !== false, sound: b.sound || ('default:' + k) }
-        var sb = base && base.system && base.system.events ? base.system.events[k] : undefined
-        // 默认与宿主 defaultSettings 保持一致：
-        // 需要你回答 / 需要你授权 / 任务完成 三类弹，error 不弹
-        out.system.events[k] = typeof sb === 'boolean' ? sb : (k !== 'error')
       }
       if (!patch || typeof patch !== 'object') return out
       if (patch.mode) out.mode = patch.mode
@@ -678,12 +675,6 @@ window.__ModuleLoader__.load({
       }
       if (patch.system && typeof patch.system === 'object') {
         if (typeof patch.system.enabled === 'boolean') out.system.enabled = patch.system.enabled
-        if (patch.system.events && typeof patch.system.events === 'object') {
-          for (var s = 0; s < kinds.length; s++) {
-            var sk = kinds[s]
-            if (typeof patch.system.events[sk] === 'boolean') out.system.events[sk] = patch.system.events[sk]
-          }
-        }
       }
       return out
     }
@@ -946,7 +937,7 @@ window.__ModuleLoader__.load({
       var setMsg = msgPair[1]
       if (!settings) return null
 
-      var sys = settings.system || { enabled: false, events: {} }
+      var sys = settings.system || { enabled: false }
 
       function setEvent(kind, patch) {
         var ev = {}

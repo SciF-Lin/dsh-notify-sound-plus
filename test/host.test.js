@@ -545,16 +545,31 @@ test('系统通知：总开关关闭时一律不弹（但通知本身照常产�
   assert.equal(st.notify, false, '总开关关闭时不弹系统通知')
 })
 
-test('系统通知：可逐事件打开 done', async () => {
-  const h = boot()
-  await setSettings(h.routes, { system: { enabled: true, events: { done: true } } })
+test('系统通知：总开关打开后「任务完成」一定弹（回归：历史遗留 system.events.done=false 不得拦截）', async () => {
+  // 旧版本把逐事件开关写进设置文件；界面简化成只有总开关后用户无法再改它，
+  // 结果「任务完成」永远不弹通知 —— 真实故障。这里锁死：遗留字段必须被忽略。
+  resetSettings()
+  resetWhale()
+  fs.writeFileSync(
+    path.join(TEMP_ROOT, '.dsh-notify-settings.json'),
+    JSON.stringify({ system: { enabled: true, events: { done: false } } }),
+    'utf8',
+  )
+  const h = makeContext()
+  plugin.apply(h.ctx, {})
+  h.ready()
+
+  const st = await getJson(h.routes, '/dsh-notify/settings.json')
+  assert.equal(st.json.settings.system.enabled, true, '总开关应保留')
+  assert.equal(st.json.settings.system.events, undefined, '旧 system.events 应被丢弃')
+
   h.emit('session/event', session('s1'), ev('turn/end', { turn: 1, reason: { kind: 'completed' } }))
-  assert.equal((await stateOf(h.routes)).json.notify, true)
+  assert.equal((await stateOf(h.routes)).json.notify, true, '任务完成必须弹系统通知')
 })
 
 test('系统通知与声音是两条独立通道：临时静音只静声音，不影响系统通知', async () => {
   const h = boot()
-  await setSettings(h.routes, { system: { enabled: true, events: { question: true } } })
+  await setSettings(h.routes, { system: { enabled: true } })
   await getJson(h.routes, '/dsh-notify/mute.json', { method: 'POST', body: JSON.stringify({ muted: true }) })
 
   h.emit('session/event', session('s1'), ev('tool/call', { turn: 1, step: 1, callId: 'c1', name: 'ask_user_question', arguments: '{}' }))
@@ -563,27 +578,24 @@ test('系统通知与声音是两条独立通道：临时静音只静声音，�
   assert.equal(st.notify, true, '系统通知仍要弹（你不在看屏幕时才更需要它）')
 })
 
-test('系统通知：system 设置能深合并（改 events 不抹掉 enabled）', async () => {
+test('系统通知：system 只有总开关，旧 events 字段不会写回设置', async () => {
   const h = boot()
   await setSettings(h.routes, { system: { enabled: true, events: { error: true } } })
-  await setSettings(h.routes, { system: { events: { done: true } } })
 
   const st = await getJson(h.routes, '/dsh-notify/settings.json')
-  assert.equal(st.json.settings.system.enabled, true, 'enabled 不该被抹掉')
-  assert.equal(st.json.settings.system.events.error, true, '先前打开的 error 不该被抹掉')
-  assert.equal(st.json.settings.system.events.done, true, '新写的 done 应生效')
+  assert.equal(st.json.settings.system.enabled, true, 'enabled 应生效')
+  assert.equal(st.json.settings.system.events, undefined, 'events 不再是设置的一部分')
 })
 
 test('系统通知：设置落盘后新实例能读回', async () => {
   const h = boot()
-  await setSettings(h.routes, { system: { enabled: true, events: { done: true } } })
+  await setSettings(h.routes, { system: { enabled: true } })
 
   const h2 = makeContext()
   plugin.apply(h2.ctx, {})
   h2.ready()
   const st = await getJson(h2.routes, '/dsh-notify/settings.json')
   assert.equal(st.json.settings.system.enabled, true)
-  assert.equal(st.json.settings.system.events.done, true)
 })
 
 test('系统通知：非法输入不会污染设置', async () => {
@@ -591,7 +603,7 @@ test('系统通知：非法输入不会污染设置', async () => {
   await setSettings(h.routes, { system: { enabled: 'yes', events: { done: 'maybe' } } })
   const st = await getJson(h.routes, '/dsh-notify/settings.json')
   assert.equal(typeof st.json.settings.system.enabled, 'boolean', 'enabled 必须仍是布尔')
-  assert.equal(typeof st.json.settings.system.events.done, 'boolean', '逐事件开关必须仍是布尔')
+  assert.equal(st.json.settings.system.events, undefined, 'events 不该被写入')
 })
 
 test('ping ?force=1 时 notify 也为 true；非 force 时按设置来', async () => {
