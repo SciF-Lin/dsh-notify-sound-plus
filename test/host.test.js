@@ -98,9 +98,11 @@ function makeContext() {
     },
     get(name) {
       if (name === 'loader') return ctx.__loader
+      if (name === 'approval') return ctx.__approval
       return undefined
     },
     __loader: null,
+    __approval: null,
     webServer: null,
   }
 
@@ -319,6 +321,40 @@ test('需要授权 → approval 通知；解决后清挂起且不重复响', asy
   st = (await stateOf(h.routes)).json
   assert.equal(st.diagnostics.waiting.length, 0)
   assert.equal(st.seq, 1, '解决本身不该再响一次')
+})
+
+test('never 策略的老会话（无 policy 事件）：approval/asked 不响', async () => {
+  const h = boot()
+  // 老会话：插件加载前就建好了，收不到 approval/policy 事件，只能问 approval 服务
+  h.ctx.__approval = { effectivePolicy: () => 'never' }
+  const s = session('old-session-no-policy-event')
+  h.emit('session/event', s, ev('approval/asked', { id: 'a-old' }))
+  const st = (await stateOf(h.routes)).json
+  assert.equal(st.seq, 0, 'never 策略不应产生通知')
+})
+
+test('ask 策略：approval/asked 照常响', async () => {
+  const h = boot()
+  h.ctx.__approval = { effectivePolicy: () => 'ask' }
+  const s = session('s1')
+  h.emit('session/event', s, ev('approval/asked', { id: 'a1' }))
+  const st = (await stateOf(h.routes)).json
+  assert.equal(st.seq, 1)
+  assert.equal(st.kind, 'approval')
+})
+
+test('approval/policy 事件跟踪：never 不响，切回 ask 后恢复响', async () => {
+  const h = boot()
+  const s = session('s1')
+  h.emit('session/event', s, ev('approval/policy', { policy: 'never' }))
+  h.emit('session/event', s, ev('approval/asked', { id: 'a1' }))
+  assert.equal((await stateOf(h.routes)).json.seq, 0, 'never 下不该响')
+
+  h.emit('session/event', s, ev('approval/policy', { policy: 'ask' }))
+  h.emit('session/event', s, ev('approval/asked', { id: 'a2' }))
+  const st = (await stateOf(h.routes)).json
+  assert.equal(st.seq, 1)
+  assert.equal(st.kind, 'approval')
 })
 
 test('子代理会话默认不打扰，关掉过滤则照响', async () => {
